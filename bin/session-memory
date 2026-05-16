@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# session-memory: management CLI
+
+MEMORY_DIR="${SESSION_MEMORY_DIR:-$HOME/.claude/memory}"
+cmd="${1:-status}"
+
+case "$cmd" in
+  status)
+    echo "session-memory status"
+    echo "──────────────────────────────────────────"
+    echo "Memory dir  : $MEMORY_DIR"
+    if [[ -d "$MEMORY_DIR" ]]; then
+      FACT_COUNT=$(ls "$MEMORY_DIR/facts/"*.md 2>/dev/null | wc -l | tr -d ' ')
+      SESSION_COUNT=$(ls "$MEMORY_DIR/sessions/"*.md 2>/dev/null | wc -l | tr -d ' ')
+      LAST=$(ls -t "$MEMORY_DIR/sessions/"*.md 2>/dev/null | head -1)
+      echo "Fact files  : $FACT_COUNT"
+      echo "Sessions    : $SESSION_COUNT"
+      echo "Last session: ${LAST:+(none)}"
+      [[ -n "$LAST" ]] && echo "Last session: $(basename "$LAST" .md)"
+      echo ""
+      echo "Index preview:"
+      head -20 "$MEMORY_DIR/index.md" 2>/dev/null || echo "  (empty)"
+    else
+      echo "(memory directory not initialized — run: session-memory init)"
+    fi
+    ;;
+
+  init)
+    mkdir -p "$MEMORY_DIR/facts" "$MEMORY_DIR/sessions"
+    if [[ ! -f "$MEMORY_DIR/index.md" ]]; then
+      cat > "$MEMORY_DIR/index.md" << 'EOF'
+# Global Memory Index
+
+This file is injected into every Claude Code session on this machine.
+Keep it under 100 lines. Use /remember to add facts, /recall to search.
+
+## Facts
+<!-- Pointers to fact files are added automatically by /remember -->
+
+EOF
+      echo "✅ Initialized: $MEMORY_DIR"
+    else
+      echo "Already initialized: $MEMORY_DIR"
+    fi
+    ;;
+
+  list)
+    echo "Sessions (newest first):"
+    ls -lt "$MEMORY_DIR/sessions/"*.md 2>/dev/null \
+      | awk '{print "  " $6, $7, $9}' \
+      | sed "s|$MEMORY_DIR/sessions/||" \
+      || echo "  (none)"
+    echo ""
+    echo "Fact files:"
+    ls "$MEMORY_DIR/facts/"*.md 2>/dev/null \
+      | xargs -I{} basename {} \
+      | sed 's/^/  /' \
+      || echo "  (none)"
+    ;;
+
+  show)
+    target="${2:-index}"
+    case "$target" in
+      index)   cat "$MEMORY_DIR/index.md" 2>/dev/null || echo "(no index)" ;;
+      today)   cat "$MEMORY_DIR/sessions/$(date '+%Y-%m-%d').md" 2>/dev/null || echo "(no session today)" ;;
+      *)
+        if [[ -f "$MEMORY_DIR/sessions/$target.md" ]]; then
+          cat "$MEMORY_DIR/sessions/$target.md"
+        elif [[ -f "$MEMORY_DIR/facts/$target.md" ]]; then
+          cat "$MEMORY_DIR/facts/$target.md"
+        else
+          echo "Not found: $target"
+          echo "Try: session-memory list"
+        fi
+        ;;
+    esac
+    ;;
+
+  search)
+    query="${2:-}"
+    [[ -z "$query" ]] && { echo "Usage: session-memory search <query>" >&2; exit 1; }
+    echo "Searching memory for: $query"
+    echo "──────────────────────────────────────────"
+    grep -ri "$query" "$MEMORY_DIR/" 2>/dev/null \
+      | sed "s|$MEMORY_DIR/||" \
+      || echo "(no results)"
+    ;;
+
+  clear-sessions)
+    COUNT=$(ls "$MEMORY_DIR/sessions/"*.md 2>/dev/null | wc -l | tr -d ' ')
+    echo "This will delete $COUNT session files."
+    read -rp "Type YES to confirm: " ans
+    [[ "$ans" == "YES" ]] || { echo "Cancelled."; exit 1; }
+    rm -f "$MEMORY_DIR/sessions/"*.md
+    echo "✅ Sessions cleared."
+    ;;
+
+  help|--help|-h)
+    cat << 'HELP'
+session-memory — global Claude Code memory management
+
+Commands:
+  status                    Show memory stats and index preview
+  init                      Initialize memory directory
+  list                      List all sessions and fact files
+  show [index|today|<name>] Show index, today's session, or named file
+  search <query>            Search all memory
+  clear-sessions            Delete all session summary files
+
+Memory location: ~/.claude/memory/
+  index.md                  Injected at every session start
+  facts/                    Stable facts (technical, projects, team, preferences)
+  sessions/                 Session summaries (YYYY-MM-DD.md)
+
+Skills (in Claude Code):
+  /remember                 Save a fact to global memory
+  /recall                   Search global memory
+HELP
+    ;;
+
+  *)
+    echo "Unknown command: $cmd  (try: session-memory help)" >&2
+    exit 1
+    ;;
+esac

@@ -1,0 +1,8 @@
+{
+  "name": "session-memory",
+  "description": "Persistent cross-session memory for Claude Code. Automatically shares context across all sessions on the same machine via SessionStart injection, PostCompact capture, and Stop reminders.",
+  "version": "1.0.0",
+  "author": {
+    "name": "BlueShells"
+  }
+}
